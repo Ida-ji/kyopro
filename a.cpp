@@ -1,5 +1,5 @@
-//This code uses templates generated with AI before the contest.
-//Repository URL : https://github.com/Ida-ji/kyopro/tree/main/templates
+// This code uses templates generated with AI before the contest.
+// Repository URL : https://github.com/Ida-ji/kyopro/tree/main/templates
 #pragma GCC optimize("O3,unroll-loops")
 #include <bits/stdc++.h>
 using namespace std;
@@ -10,7 +10,6 @@ using vvi = vector<vector<int>>;
 using vvb = vector<vector<bool>>;
 using vpii = vector<pair<int, int>>;
 using pii = pair<int, int>;
-
 
 #define rep(i, s, t) for (int i = s; i < t; i++)
 
@@ -33,596 +32,251 @@ struct FastRNG {
     }
 } rng;
 
-int checkerror(string s1, string s2) {
-    int cnt = 0;
-    rep(i, 0, s1.size()) {
-        if (s1[i] != s2[i]) cnt++;
+struct State {
+    int i0, j0, i1, j1;
+    int dist;
+};
+
+int dy[] = {-1, 1, 0, 0};
+int dx[] = {0, 0, -1, 1};
+
+// 1ターン出力するヘルパー（Tターンを超えないように制御）
+void output_action(int type, int y, int x, int &turn_used, int T) {
+    if (turn_used >= T) return;
+    if (type == -1) {
+        cout << -1 << "\n";
+    } else {
+        cout << type << " " << y << " " << x << "\n";
     }
-    return cnt;
+    turn_used++;
 }
 
-//編集箇所の多いところを優先的に選ぶ
-vi checkAorder(vector<string> A, int A_num) {
-    vpii Aerror(A.size());
-    rep(i, 0, A.size()) {
-        Aerror[i] = {0, i};
-    }
-    rep(i, 0, A.size()-1) {
-        rep(j, i+1, A.size()) {
-            //編集後にエラー(手数)を加算
-            Aerror[i].first += checkerror(A[i], A[j]);
+// blocked[y][x] == true のマスを避けつつ、BFSで(sy, sx)から(ty, tx)への最短経路文字列を取得
+// 到達不可能な場合は空文字 "" を返す
+string getpath_bfs(int sy, int sx, int ty, int tx, int N, const vvb &blocked) {
+    if (sy == ty && sx == tx) return "";
+    if (blocked[sy][sx] || blocked[ty][tx]) return "";
+
+    vector<vector<pii>> parent(N, vpii(N, {-1, -1}));
+    vvb seen = blocked;
+    queue<pii> q;
+
+    q.push({sy, sx});
+    seen[sy][sx] = true;
+
+    bool found = false;
+    while (!q.empty()) {
+        auto [cy, cx] = q.front();
+        q.pop();
+
+        if (cy == ty && cx == tx) {
+            found = true;
+            break;
         }
-        //ノイズも加算
-        Aerror[i].first += rng.rand_int(10);
-    }
-    //Aerrorをソートして、編集箇所の多い順に並べる
-    sort(Aerror.begin(), Aerror.end(), greater<pair<int, int>>());
-    vi A_order(A_num);
-    rep(i, 0, A_num) {
-        A_order[i] = Aerror[i].second;
-    }
-    //高々2回だけ2点swapする
-    int swap_num = rng.rand_int(3);
-    rep(i, 0, swap_num) {
-        int r1 = rng.rand_int(A_num);
-        int r2 = rng.rand_int(A_num);
-        swap(A_order[r1], A_order[r2]);
-    }
-    return A_order;
-}
 
-//文字列同士の不一致数を返す関数
-int count_error(const string a, const string b) {
-    int ret = 0;
-    rep(i, 0, a.size()) {
-        if (a[i] != b[i]) ret++;
+        rep(dir, 0, 4) {
+            int ny = cy + dy[dir];
+            int nx = cx + dx[dir];
+
+            if (ny < 0 || N <= ny || nx < 0 || N <= nx || seen[ny][nx]) continue;
+
+            parent[ny][nx] = {cy, cx};
+            seen[ny][nx] = true;
+            q.push({ny, nx});
+        }
     }
+
+    if (!found) return "";
+
+    string ret = "";
+    int cy = ty, cx = tx;
+    while (cy != sy || cx != sx) {
+        auto [py, px] = parent[cy][cx];
+        if (cy - py == -1 && cx == px) ret += 'U';
+        else if (cy - py == 1 && cx == px) ret += 'D';
+        else if (cy == py && cx - px == -1) ret += 'L';
+        else if (cy == py && cx - px == 1) ret += 'R';
+
+        cy = py;
+        cx = px;
+    }
+
+    reverse(ret.begin(), ret.end());
     return ret;
 }
 
-//Aを受け取り、最適なpaper127を返す関数
-string get_best_127(vector<string> A, int N, vi A_order_candidate) {
-    vpii num_one(N);
-    rep(i, 0, N) {
-        num_one[i] = {0, i};
-    }
-    rep(i, 0, A.size()) {
-        //もしA_order_candidatesに含まれていたら、無視する
-        bool is_in_candidate = false;
-        rep(j, 0, A_order_candidate.size()) {
-            string s = A[A_order_candidate[j]];
-            if (s == A[i]) {
-                is_in_candidate = true;
-                break;
+// (sy, sx) から (ty, tx) へ path に従って線路を敷く
+// 返り値: 敷いた線路の座標リスト
+vpii build_rail_path(int sy, int sx, int ty, int tx, const string &path, int &turn_used, int T, vvb &blocked) {
+    vpii placed;
+    int cy = sy, cx = sx;
+
+    for (int idx = 0; idx < (int)path.size(); idx++) {
+        if (turn_used >= T) break;
+        char d = path[idx];
+        int ny = cy, nx = cx;
+        if (d == 'U') ny--;
+        else if (d == 'D') ny++;
+        else if (d == 'L') nx--;
+        else if (d == 'R') nx++;
+
+        // 終点(ty, tx)は駅なので線路を置かない
+        if (ny == ty && nx == tx) break;
+
+        // 直線なら 1(横) / 2(縦)。角（3..6）を使う場合は問題文の番号に合わせて調整
+        int rail_type = (d == 'L' || d == 'R') ? 1 : 2;
+        if (idx + 1 < (int)path.size()) {
+            char next_d = path[idx + 1];
+            if (d != next_d) {
+                if ((d == 'U' && next_d == 'L') || (d == 'R' && next_d == 'D')) rail_type = 3;
+                else if ((d == 'D' && next_d == 'L') || (d == 'R' && next_d == 'U')) rail_type = 4;
+                else if ((d == 'D' && next_d == 'R') || (d == 'L' && next_d == 'U')) rail_type = 5;
+                else if ((d == 'U' && next_d == 'R') || (d == 'L' && next_d == 'D')) rail_type = 6;
             }
         }
-        if (is_in_candidate) continue;
-        rep(j, 1, N-1) {
-            if (A[i][j] == '1') num_one[j].first++;
-        }
+
+        output_action(rail_type, ny, nx, turn_used, T);
+        placed.push_back({ny, nx});
+        blocked[ny][nx] = true;
+        cy = ny;
+        cx = nx;
     }
-    //適度にノイズを足す
-    rep(i, 0, 5) {
-        int r = rng.rand_int(N-2)+1;
-        num_one[r].first += rng.rand_int(5);
-    }
-    //num_oneをソートして、1の数が多い順に並べる
-    sort(num_one.rbegin(), num_one.rend());
-    string paper127(N, '.');
-    paper127[0] = '1';
-    rep(i, 0, 5) {
-        paper127[num_one[i].second] = '1';
-    }
-    return paper127;
+
+    return placed;
 }
-//idxを更新する関数
-void update_idx(int depth_i, vi &idx_shiroana, vi &idx_kuroana, int N) {
-    rep(j, 0, N-1) {
-        //白
-        int depth_j = idx_shiroana[j];
-        if (depth_i > depth_j) continue;
-        //jの方が深い場合、一つ浅くする必要がある
-        idx_shiroana[j]--;
-    }
-    rep(j, 0, N-1) {
-        //黒
-        int depth_j = idx_kuroana[j];
-        if (depth_i > depth_j) continue;
-        //jの方が深い場合、一つ浅くする必要がある
-        idx_kuroana[j]--;
-    }
-}
-
-//シミュレート関数
-//isSimulation : シミュレーションかどうか
-pair<vpii, int> simulate(int R, vector<string> A, int A_num, vi A_order, 
-                string &display, int N, vi idx_shiroana, vi idx_kuroana, bool isSimulation, vi goods, string paper127) {
-    int simulateCount = 0; //操作回数
-    //何回回転したか(一番上にある紙は2*N+rotatenumで表され、その中身(商品番号)はA_order[rotatenum])
-    int rotatenum = 0; 
-    int old_rotatenum = 0; //前回のクエリ(テンプレ使用)が終了した段階で一番上にあったものの商品番号
-    bool can_use_paper127 = false; //paper127を使えるかどうか
-    bool use_shortcut = false; //テンプレを使うとtrue
-
-    vpii finalOrder(0); //操作列の合計
-    int orderCount = 0; //各操作ごとの回数
-
-rep(r, 0, R) {
-
-        //cerr << "r: " << r << endl;
-        //1.商品番号受け取る
-        int a;
-        if (isSimulation == false) {
-            cin >> a;
-        }
-        else {
-            a = goods[r];
-        }
-        string target = A[a];
-
-        vpii order(0); //各操作列
-        orderCount = 0;
-        //cerr << target << endl;
-        //0. paper127を使っていたら、紙を再び下へ移動
-        if (can_use_paper127) {
-            order.push_back({N+63, N+63});
-            orderCount++;
-            simulateCount++;
-            can_use_paper127 = false;
-
-            //それに伴い、idx_shiroanaとidx_kuroanaを更新する
-            rep(j, 0, N-1) {
-                idx_shiroana[j]--;
-                idx_kuroana[j]--;
-            }
-            //ここで、最上位にあったpaper127を下に移動させたので、displayが変化する
-            //paper127の4か所は黒くなっているので、そこを反映させる
-            rep(i, 0, N-1) {
-                if (paper127[i] == '1') {
-                    /*
-                    if (r == 697 && isSimulation == false) {
-                        cerr << "r : " << r << endl;
-                        cerr << "display : " << display << endl;
-                        cerr << "shiro : " << idx_shiroana[i] << endl;
-                        cerr << "kuro : " << idx_kuroana[i] << endl;
-                    }
-                    */
-                    //この番目のところで、一番最初に見える色が黒か白か特定する
-                    if (idx_shiroana[i] > idx_kuroana[i]) {
-                        //黒穴の方が上にあるので、黒にする
-                        display[i] = '1';
-                    }
-                    else {
-                        //白穴の方が上にあるので、白にする
-                        display[i] = '0';
-                    }
-                    
-                }
-            }
-        } 
-        /*
-        if (r == 694 && isSimulation == false) {
-            cerr << "r : "  << r << endl;
-            cerr << "target  : " << target << endl;
-            cerr << "display : " << display << endl;
-            for (int i = 0; i < N-1; i++) {
-                cerr << "shiro : " << idx_shiroana[i] << endl;
-                cerr << "kuro : " << idx_kuroana[i] << endl;
-            }
-        }
-        */
-
-        bool canuse_shortcut = false; //テンプレを使えるかどうか
-        //1 : そもそもテンプレが紙にあるか
-        int a_idx = -1; //aは上から何番目にありますか？
-        rep(i, 0, A_num) {
-            if (A_order[(rotatenum+i)%A_num] == a) {
-                canuse_shortcut = true;
-                a_idx = i;
-                break;
-            }
-        }
-
-        //2: エラー箇所を逐一直すより早いかどうかチェック
-        
-        if (canuse_shortcut) {
-            int num1 = count_error(target, display+'0'); //0は適当
-            if (num1+2 <= a_idx) canuse_shortcut = false;
-            a_idx = -1;
-        }
-        
-        
-
-        if (canuse_shortcut) {
-            canuse_shortcut = false;
-            //テンプレを使いまわすパターン
-            //1.まずa番の位置を特定する
-            //これはidx_A[a];
-            if (use_shortcut) {
-                //紙を再び下へ移動
-                order.push_back({2*N+old_rotatenum, 2*N+A_num-1});
-                simulateCount++;
-                orderCount++;
-                use_shortcut = false;
-            }
-
-            //2.2*N番目に番号aの紙がくるまで、紙を回し続ける
-            while (A_order[rotatenum] != a) {
-                //2*N番目にある紙を下に移動
-                order.push_back({2*N+rotatenum, 2*N+A_num-1});
-                simulateCount++;
-                orderCount++;
-
-                rotatenum = (rotatenum+1)%A_num; //次に上に来る紙の番号を更新
-            }
-
-            //4.a番の紙を最上位へ移動
-            order.push_back({2*N+rotatenum, 0});
-            simulateCount++;
-            orderCount++;
-            old_rotatenum = rotatenum; //次回のクエリに備えて、oldA_iを更新
-            rotatenum = (rotatenum+1)%A_num; //次に上に来る紙の番号を更新
-
-            //finalOrderに操作列の回数と操作列を格納
-            finalOrder.push_back({orderCount, -1});
-            rep(i, 0, orderCount) {
-                finalOrder.push_back(order[i]);
-            }
-            if (isSimulation == false) {
-                cout << orderCount << endl;
-                rep(i, 0, orderCount) {
-                    cout << order[i].first << " " << order[i].second << endl;
-                }
-            }
-            orderCount = 0;
-            use_shortcut = true;
-
-        }
-        else {
-            if (use_shortcut) {
-                //紙を再び下へ移動
-                order.push_back({2*N+old_rotatenum, 2*N+A_num-1});
-                simulateCount++;
-                orderCount++;
-                use_shortcut = false;
-            }
-
-            //ex. paper127は「4か所だけ黒く、後は全て穴」の紙にする
-            //まずはハードコード
-
-            //現在のaの4か所が黒いか？(papre 127を使えるか？)
-            can_use_paper127 = true;
-            rep(i, 0, N-1) {
-                if (paper127[i] == '1' && target[i] == '0') {
-                    can_use_paper127 = false;
-                    break;
-                }
-            }
-
-            //もし使えるなら、
-            if (can_use_paper127) {
-                //paper127を使うために、0番目のidx_shiroanaとidx_kuroanaを下に持ってくる
-                if (idx_shiroana[0] < idx_kuroana[0]) {
-                    //白穴の方が上にあるので、白穴紙の方を先に操作する必要がある
-                    order.push_back({0, 2*N-1});
-                    update_idx(idx_shiroana[0], idx_shiroana, idx_kuroana, N);
-                    idx_shiroana[0] = 2*N-1;
-                    order.push_back({N, 2*N-1});
-                    update_idx(idx_kuroana[0], idx_shiroana, idx_kuroana, N);
-                    idx_kuroana[0] = 2*N-1;
-                    simulateCount += 2;
-                    orderCount += 2;
-                }
-                else {
-                    //黒穴の方が上にあるので、黒穴紙の方を操作する必要がある
-                    order.push_back({N, 2*N-1});
-                    update_idx(idx_kuroana[0], idx_shiroana, idx_kuroana, N);
-                    idx_kuroana[0] = 2*N-1;
-                    order.push_back({0, 2*N-1});
-                    update_idx(idx_shiroana[0], idx_shiroana, idx_kuroana, N);
-                    idx_shiroana[0] = 2*N-1;
-                    simulateCount += 2;
-                    orderCount += 2;
-                }
-                //まず、paper127を最上位に持ってくる
-                order.push_back({N+63, 0});
-                simulateCount++;
-                orderCount++;
-                //そして、idx_shiroanaとidx_kuroanaを更新する
-                rep(j, 1, N-1) {
-                    //白
-                    idx_shiroana[j]++;
-                    //黒
-                    idx_kuroana[j]++;
-                }
-            }
-
-            //まず、N-1番目の所を揃える
-            //while (2*N番目にある紙のN-1番目の色がtargetのN-1番目の色と違う)
-            while (A[A_order[rotatenum]][N-1] != target[N-1]) {
-                //if (r <= 10) cerr << "oldA_i: " << rotatenum << endl;
-                //2*N番目にある紙を下に移動
-                order.push_back({2*N+rotatenum, 2*N+A_num-1});
-                simulateCount++;
-                orderCount++;
-                rotatenum = (rotatenum+1)%A_num; //次に上に来る紙の番号を更新
-                //if (r <= 10) cerr << "newA_i: " << rotatenum << endl;
-            }
-
-            //2.現在のディスプレイとターゲットを見比べていく
-            vi shiro_kara_kuro(0); //要素は左から何番目かの数値
-            vi kuro_kara_shiro(0); //要素は左から何番目かの数値
-            rep(i, 0, N-1) {
-                //3.現在白で、黒にしたいマス一覧を出す
-                //もしpaper127を使っているのなら、そこの4か所は黒くなっているので、スキップする
-                if (display[i] == '0' && target[i] == '1') {
-                    if (can_use_paper127 && paper127[i] == '1') continue;
-                    shiro_kara_kuro.push_back(i);
-                    //cerr << "shiro: " << i << endl;
-                }
-                //4.現在黒で、白にしたいマス一覧を出す
-                if (display[i] == '1' && target[i] == '0') {
-                    kuro_kara_shiro.push_back(i);
-                    //cerr << "kuro: " << i << endl;
-                }
-            }
-
-            /*
-            rep(i, 0, shiro_kara_kuro.size()) {
-            cerr << shiro_kara_kuro[i] << endl;
-            }
-            cerr << "----" << endl;
-            rep(i, 0, kuro_kara_shiro.size()) {
-            cerr << kuro_kara_shiro[i] << endl;
-            }
-            */
-            
-
-
-
-            rep(i, 0, shiro_kara_kuro.size()) {
-                //まず場所を特定
-                int depth_i = idx_shiroana[shiro_kara_kuro[i]];
-                if (idx_kuroana[shiro_kara_kuro[i]] < idx_shiroana[shiro_kara_kuro[i]]) {
-                    //黒穴の方が上にあるので、黒穴紙の方を操作する必要がある
-                    depth_i = idx_kuroana[shiro_kara_kuro[i]];
-                    if (can_use_paper127) {
-                        order.push_back({N+shiro_kara_kuro[i], 2*N-1});    
-                    }
-                    else order.push_back({N+shiro_kara_kuro[i], 2*N-2});
-                    simulateCount++;
-                    orderCount++;
-                    //idxを更新
-                    update_idx(depth_i, idx_shiroana, idx_kuroana, N);
-                    if (can_use_paper127) {
-                        idx_kuroana[shiro_kara_kuro[i]] = 2*N-1;
-                    }
-                    else idx_kuroana[shiro_kara_kuro[i]] = 2*N-2;
-                    continue;
-                }
-
-                //白穴の方を操作する
-                //cerr << "shiro " << shiro_kara_kuro[i] << " depth: " << depth_i << endl;
-                //orderに追加
-                if (can_use_paper127) {
-                    order.push_back({shiro_kara_kuro[i], 2*N-1});    
-                }
-                else order.push_back({shiro_kara_kuro[i], 2*N-2});
-                simulateCount++;
-                orderCount++;
-
-                //idxを更新
-                update_idx(depth_i, idx_shiroana, idx_kuroana, N);
-                if (can_use_paper127) {
-                    idx_shiroana[shiro_kara_kuro[i]] = 2*N-1;
-                }
-                else idx_shiroana[shiro_kara_kuro[i]] = 2*N-2;
-            }
-
-
-            rep(i, 0, kuro_kara_shiro.size()) {
-                //まず場所を特定
-                int depth_i = idx_kuroana[kuro_kara_shiro[i]];
-
-                /*
-                    if (r==1 && i<10) {
-                    cerr << "shirodepth: " << idx_shiroana[shiro_kara_kuro[i]] << endl;
-                    cerr << "kurodepth: " << idx_kuroana[shiro_kara_kuro[i]] << endl;
-                }
-                */
-
-                if (idx_shiroana[kuro_kara_shiro[i]] < idx_kuroana[kuro_kara_shiro[i]]) {
-                    //白穴の方が上にあるので、白穴紙の方を操作する必要がある
-                    //cerr << "shiro " << shiro_kara_kuro[i] << " depth: " << depth_i << endl;
-                    int depth_i = idx_shiroana[kuro_kara_shiro[i]];
-                    //orderに追加
-                    if (can_use_paper127) {
-                        order.push_back({kuro_kara_shiro[i], 2*N-1});    
-                    }
-                    else order.push_back({kuro_kara_shiro[i], 2*N-2});
-                    simulateCount++;
-                    orderCount++;
-                    //idxを更新
-                    update_idx(depth_i, idx_shiroana, idx_kuroana, N);
-                    if (can_use_paper127) {
-                        idx_shiroana[kuro_kara_shiro[i]] = 2*N-1;
-                    }
-                    else idx_shiroana[kuro_kara_shiro[i]] = 2*N-2;
-                    continue;
-                }
-
-                //黒穴の方を操作する
-                //cerr << "kuro " << kuro_kara_shiro[i] << " depth: " << depth_i << endl;
-                //orderに追加
-                if (can_use_paper127) {
-                    order.push_back({N+kuro_kara_shiro[i], 2*N-1});    
-                }
-                else order.push_back({N+kuro_kara_shiro[i], 2*N-2});
-                simulateCount++;
-                orderCount++;
-                //idxを更新
-                update_idx(depth_i, idx_shiroana, idx_kuroana, N);
-                if (can_use_paper127) {
-                    idx_kuroana[kuro_kara_shiro[i]] = 2*N-1;
-                }
-                else idx_kuroana[kuro_kara_shiro[i]] = 2*N-2;
-            }
-            //ディスプレイを更新
-            display = target;
-
-            //finalOrderに操作列の回数と操作列を格納
-            finalOrder.push_back({orderCount, -1});
-            rep(i, 0, orderCount) {
-                finalOrder.push_back(order[i]);
-            }
-            if (isSimulation == false) {
-                cout << orderCount << endl;
-                rep(i, 0, orderCount) {
-                    cout << order[i].first << " " << order[i].second << endl;
-                }
-            }
-            orderCount = 0;
-        }
-    }
-    return {finalOrder, simulateCount};
-}
-
 
 int main() {
-    // 高速入出力
     ios::sync_with_stdio(false);
     cin.tie(nullptr);
-    //1.入力受付
-    int N, K, P, R; cin >> N >> K >> P >> R;
-    vector<string> A(P); rep(i, 0, P) cin >> A[i];
 
-    //1.白穴紙を生成
-    vi idx_shiroana(N-1); //[i]:i番目が白の紙が上から何番目か(0-indexed)
-    rep(i, 0, N-1) {
-        string s1(i, '.');
-        string s2(N-i-1, '.');
-        string s = s1 + '0' + s2;
-        cout << s << endl;
-        idx_shiroana[i] = i;
-    }
-    cout << string(N, '.') << endl; //最後の紙は白穴紙ではないので、空白を出力
+    // 1. 入力受付
+    int N, M, K, T;
+    if (!(cin >> N >> M >> K >> T)) return 0;
 
-    //2.黒穴紙を生成
-    vi idx_kuroana(N-1); //黒穴紙が上から何番目か(0-indexed)
-    rep(i, 0, N-1) {
-        string s1(i, '.');
-        string s2(N-i-1, '.');
-        string s = s1 + '1' + s2;
-        cout << s << endl;
-        idx_kuroana[i] = N+i;
+    vpii I(M), J(M);
+    rep(i, 0, M) {
+        int i0, j0, i1, j1;
+        cin >> i0 >> j0 >> i1 >> j1;
+        I[i] = {i0, j0};
+        J[i] = {i1, j1};
     }
 
-    
-    /*
-    int paper127_candidates_num = 15;
-    vector<string> paper127_candidates(paper127_candidates_num);
-    rep(i, 0, paper127_candidates_num) {
-    
-        int r1 = rng.rand_int(9);
-        int r2 = rng.rand_int(10);
-        int r3 = rng.rand_int(10);
-        int r4 = rng.rand_int(10);
-        int r5 = rng.rand_int(10);
-
-        string paper127 = string(N, '.');
-        paper127[0] = '1';
-        paper127[1+r1] = '1';
-        paper127[1+r1+r2] = '1';
-        paper127[1+r1+r2+r3] = '1';
-        paper127[1+r1+r2+r3+r4] = '1';
-        paper127[1+r1+r2+r3+r4+r5] = '1';
-        paper127_candidates[i] = paper127;
-    
-        //paper127_candidates[i] = get_best_127(A, N);
-    }
-    */
-
-    //ex. paper127は「4か所だけ黒く、後は全て穴」の紙にする
-    //string paper127 = string(4, '1') + string(N-4, '.');
-    //cout << paper127 << endl; //例
-
-    //後は注文の序盤を再現
-    int A_num = 64;
-    int candidates_num = 15;
-    int mont_num = 5; //モンテカルロやる回数
-    //モンテカルロシミュレーションでやる注文の個数
-    int mont_goods_num = 512; 
-
-    vvi A_order_candidates(candidates_num, vi(A_num)); //Aの紙の上からの商品番号
-
-    //0.A_orderに入れる商品列の候補を出す
-    rep(i, 0, candidates_num) {
-        A_order_candidates[i] = checkAorder(A, A_num);
+    // 2. 距離を調べる
+    vpii dist_id(M);
+    rep(i, 0, M) {
+        int dist = abs(I[i].first - J[i].first) + abs(I[i].second - J[i].second);
+        dist_id[i] = {dist, i};
     }
 
+    // 3. 距離でソート
+    sort(dist_id.begin(), dist_id.end());
 
-    vi best_A_order(0);
+    // 4. 距離の小さい順に state へ格納
+    vector<State> states(M);
+    rep(i, 0, M) {
+        int id = dist_id[i].second;
+        states[i].i0 = I[id].first;
+        states[i].j0 = I[id].second;
+        states[i].i1 = J[id].first;
+        states[i].j1 = J[id].second;
+        states[i].dist = dist_id[i].first;
+    }
 
-    vvi a_orders(mont_num, vi(mont_goods_num));
-    //1.ランダムに注文列を作っていく
-    rep(i, 0, mont_num) {
-        rep(j, 0, mont_goods_num) {
-            int a_r = rng.rand_int(A.size());
-            a_orders[i][j] = a_r;
+    // 5. 初期資金 K から、駅2つ(5000 * 2 = 10000)を引いた残りで敷ける最大線路長（1マス100想定）
+    int max_able_dist = (K - 10000) / 100;
+
+    // 6. max_able_dist 以下で最大のインデックスを取得
+    int first_c = -1;
+    rep(i, 0, M) {
+        if (states[i].dist <= max_able_dist) {
+            first_c = i;
+        } else {
+            break;
         }
     }
 
-    int paper127_candidates_num = 15;
-    pair<string, int> best_paper127_and_idx = {"", -1};
-    int best_simulateCount = 1e9;
-    //2.注文列を元に、各候補に対してmont_num回シミュレーションする
+    int count = 0;
+    vvb blocked(N, vb(N, false));
+    ll currentK = K;
+    int income1 = 0;
 
-        rep(i, 0, A_order_candidates.size()) {
-            int simulateCount_i = 0;
-            rep(j, 0, paper127_candidates_num) {
-                string paper127 = get_best_127(A, N, A_order_candidates[i]);
-                rep(k, 0, mont_num) {
-                //ディスプレイの状態を表す文字列
-                    string display(N-1, '0'); //初期ではN-1個は確定で白
-                    display += string(1, A[A_order_candidates[i][0]][N-1]);
-                    auto [finalOrder, simulateCount] = 
-                        simulate(mont_goods_num, A, A_num, A_order_candidates[i], 
-                                    display, N, idx_shiroana, idx_kuroana, true, a_orders[j], paper127);
-                    simulateCount_i += simulateCount;
-                }
-                //操作回数を更新
-                if (simulateCount_i < best_simulateCount) {
-                    best_simulateCount = simulateCount_i;
-                    best_paper127_and_idx = {paper127, i};
-                }
-            }    
+    if (first_c != -1) {
+        int fi0 = states[first_c].i0;
+        int fj0 = states[first_c].j0;
+        int fi1 = states[first_c].i1;
+        int fj1 = states[first_c].j1;
+
+        string path1 = getpath_bfs(fi0, fj0, fi1, fj1, N, blocked);
+        // 実際に敷く線路マス数は path1.size() - 1（始点と終点は駅）
+        int rail_cnt1 = max(0, (int)path1.size() - 1);
+        ll cost1 = 10000LL + 100LL * rail_cnt1;
+
+        if (currentK >= cost1 && count + 2 + rail_cnt1 <= T) {
+            // 7. 2つの駅を建設
+            output_action(0, fi0, fj0, count, T);
+            output_action(0, fi1, fj1, count, T);
+            blocked[fi0][fj0] = true;
+            blocked[fi1][fj1] = true;
+            currentK -= 10000LL;
+
+            // 8. 2駅の間をBFS経路で線路接続
+            vpii placed1 = build_rail_path(fi0, fj0, fi1, fj1, path1, count, T, blocked);
+            currentK -= 100LL * (ll)placed1.size();
+
+            // 1本目開通後の1ターンあたり収入
+            income1 = states[first_c].dist;
         }
-    
-
-    //最良のpaper127
-    string best_paper127 = best_paper127_and_idx.first;
-    cout << best_paper127 << endl;
-
-    //最良の配置
-    best_A_order = A_order_candidates[best_paper127_and_idx.second];
-
-
-    rep(i, 0, A_num) { //64個
-        cout << A[best_A_order[i]] << endl;   
     }
 
-    rep(i, 0, N-A_num) {
-        cout << string(N, '.') << endl; //最後の紙はAの紙ではないので、空白を出力
+    // 9. 資金が15000以上になるまで待つ（収入がある前提）
+    if (currentK < 15000 && income1 > 0) {
+        ll need_money = 15000LL - currentK;
+        int need_turns = (int)((need_money + income1 - 1) / income1);
+        int wait_turns = min(need_turns, T - count);
+        rep(i, 0, wait_turns) {
+            output_action(-1, 0, 0, count, T);
+            currentK += income1;
+        }
     }
 
+    // 10. 次のペアを探して、被らない経路で作れるなら2本目を建設
+    for (int i = M - 1; i >= 0; i--) {
+        if (count >= T) break;
+        if (states[i].dist >= 50) continue;
 
-    //ディスプレイの状態を表す文字列
-    string display(N-1, '0'); //初期ではN-1個は確定で白
-    display += string(1, A[best_A_order[0]][N-1]);
-    
-    //シミュレートする
-    //isSimulation=falseの時は、a_ordersは使わないので、適当に0とかで
-    auto [finalOrder, simulateCount] = 
-        simulate(R, A, A_num, best_A_order, display, 
-                N, idx_shiroana, idx_kuroana, false, a_orders[0], best_paper127);
+        int ni0 = states[i].i0;
+        int nj0 = states[i].j0;
+        int ni1 = states[i].i1;
+        int nj1 = states[i].j1;
+
+        // 1本目の駅・線路マスを避けてBFS
+        string path2 = getpath_bfs(ni0, nj0, ni1, nj1, N, blocked);
+        if (path2.empty()) continue;
+
+        int rail_cnt2 = max(0, (int)path2.size() - 1);
+        ll cost2 = 10000LL + 100LL * rail_cnt2;
+        int need_actions2 = 2 + rail_cnt2;
+
+        // 今の資金と残りターン数で建設できるか確認
+        if (currentK < cost2 || count + need_actions2 > T) continue;
+
+        // 11. 駅を敷く
+        output_action(0, ni0, nj0, count, T);
+        output_action(0, ni1, nj1, count, T);
+        blocked[ni0][nj0] = true;
+        blocked[ni1][nj1] = true;
+        currentK -= 10000LL;
+
+        // 12. 線路を敷く
+        vpii placed2 = build_rail_path(ni0, nj0, ni1, nj1, path2, count, T, blocked);
+        currentK -= 100LL * (ll)placed2.size();
+        break; // まずは1本追加して様子を見る
+    }
+
+    // 13. 残りターンは -1 を出力して T ターン分揃える
+    while (count < T) {
+        output_action(-1, 0, 0, count, T);
+    }
+
+    return 0;
 }

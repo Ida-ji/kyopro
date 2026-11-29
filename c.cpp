@@ -5,112 +5,260 @@ using vi = vector<int>;
 using vvi = vector<vector<int>>;
 using vb = vector<bool>;
 
-struct FastRNG {
-    using result_type = uint64_t;
-    static constexpr result_type min() { return 0; }
-    static constexpr result_type max() { return UINT64_MAX; }
+#define rep(i, s, t) for (int i = s; i < t; i++)
 
-    uint64_t state = 88172645463325252ULL;
 
-    inline uint64_t operator()() {
-        state += 0xa0761d6478bd642fULL;
-        unsigned __int128 mum = (unsigned __int128)state * (state ^ 0xe7037ed1a0b428dbULL);
-        return (uint64_t)mum ^ (uint64_t)(mum >> 64);
+//行・{どの方向に, 何マス動かすか}を決める
+//動かせないなら{X, -1}を返す
+pair<char, int> iCheker(vi oni, vi huku) {
+    //左に動かす
+    //1:oni(max) < huku(min) か判定
+    int oniNum1, hukuNum1;
+    //もしoniのサイズが0なら{X, -1}を返す(動かす意味がない)
+    if ((int)oni.size() == 0) {
+        return {'X', -1};
     }
 
-    inline int rand_int(int mod) {
-        if (mod <= 1) return 0;
-        return (int)(((unsigned __int128)operator()() * (uint64_t)mod) >> 64);
+    oniNum1 = oni.back();
+
+    //もしhukuのサイズが0ならhukuNumは100とかにする
+    //そうでないならhukuNum = huku[0];
+    if ((int)huku.size() == 0) {
+        hukuNum1 = 100;
+    } else hukuNum1 = huku[0];
+
+
+    
+    if (oniNum1 < hukuNum1) {
+        //左(L)にoniNum1+1だけ動かす
+        return {'L', oniNum1+1};
     }
-} rng;
+    //この後は右に動かす処理
+    //2:huku(max) < oni(min)か判定
+    int oniNum2, hukuNum2;
+    //この時点で必ず福は1つ以上いる
+    oniNum2 = oni[0];
+    hukuNum2 = huku.back();
+    if (hukuNum2 < oniNum2) {
+        //右(R)にN-oniNum2だけ動かす
+        return {'R', 20-oniNum2};
+    }
+
+
+    //右にも左にも動かせないならやめる
+    return {'X', -1};
+}
+
+//列
+pair<char, int> jCheker(vi oni, vi huku) {
+    //上に動かす
+    //1:oni(max) < huku(min) か判定
+    int oniNum1, hukuNum1;
+    //もしoniのサイズが0なら{X, -1}を返す(動かす意味がない)
+    if ((int)oni.size() == 0) {
+        return {'X', -1};
+    }
+
+    oniNum1 = oni.back();
+
+    //もしhukuのサイズが0ならhukuNumは100とかにする
+    //そうでないならhukuNum = huku[0];
+    if ((int)huku.size() == 0) {
+        hukuNum1 = 100;
+    } else hukuNum1 = huku[0];
+    
+    if (oniNum1 < hukuNum1) {
+        //上(U)にoniNum1だけ動かす
+        return {'U', oniNum1+1};
+    }
+    //この後は下に動かす処理
+    //2:huku(max) < oni(min)か判定
+    int oniNum2, hukuNum2;
+    //この時点で必ず福は1つ以上いる
+    oniNum2 = oni[0];
+    hukuNum2 = huku.back();
+    if (hukuNum2 < oniNum2) {
+        //下(D)にN-oniNum2だけ動かす
+        return {'D', 20-oniNum2};
+    }
+
+
+    //右にも左にも動かせないならやめる
+    return {'X', -1};
+}
+
+//行・盤面を更新する関数
+string iUpdate(vi oni, vi huku, char nextDir, int moveNum) {
+    if (nextDir == 'L') {
+        for (int& o : oni) {
+            o -= moveNum;
+        }
+        for (int& h : huku) {
+            h -= moveNum;
+        }
+    }
+    else if (nextDir == 'R') {
+        for (int& o : oni) {
+            o += moveNum;
+        }
+        for (int& h : huku) {
+            h += moveNum;
+        }
+    }
+    string nextS(20, '.');
+    for (int o : oni) {
+        if (0 <= o && o < 20) nextS[o] = 'x';
+    }
+    for (int h : huku) {
+        if (0 <= h && h < 20) nextS[h] = 'o';
+    }
+    
+    return nextS;
+}
+
+//列
+string jUpdate(vi oni, vi huku, char nextDir, int moveNum) {
+    if (nextDir == 'U') {
+        for (int& o : oni) {
+            o -= moveNum;
+        }
+        for (int& h : huku) {
+            h -= moveNum;
+        }
+    }
+    else if (nextDir == 'D') {
+        for (int& o : oni) {
+            o += moveNum;
+        }
+        for (int& h : huku) {
+            h += moveNum;
+        }
+    }
+    string nextS(20, '.');
+    for (int o : oni) {
+        if (0 <= o && o < 20) nextS[o] = 'x';
+    }
+    for (int h : huku) {
+        if (0 <= h && h < 20) nextS[h] = 'o';
+    }
+    
+    return nextS;
+}
+
 
 int main() {
-    ios::sync_with_stdio(false);
-    cin.tie(nullptr);
-
-    // 1. 入力受付
-    int N, M, H; cin >> N >> M >> H;
-    vi A(N); for (int i = 0; i < N; i++) cin >> A[i];
-    vvi g(N);
-    for (int i = 0; i < M; i++) {
-        int u, v; cin >> u >> v;
-        g[u].push_back(v);
-        g[v].push_back(u);
-    }
-    vvi xy(N, vi(2));
-    for (int i = 0; i < N; i++) cin >> xy[i][0] >> xy[i][1];
-
-    // 2. 初期化
-    vi p(N, -1);
-    vb used(N, false);
-
-    // 作成したい木の最大頂点数（高さ H を超えないように制御）
-    // 一直線に繋ぐ場合、高さは K - 1 になるので K <= H + 1 に抑えるのが安全です
-    int TARGET_K = 8;
-
-    // 3. ループ処理
-    auto start = chrono::steady_clock::now();
-    while (true) {
-        auto now = chrono::steady_clock::now();
-        if (chrono::duration_cast<chrono::milliseconds>(now - start).count() > 1900) break;
-
-        // 4. ランダムに起点を選ぶ
-        int r = rng.rand_int(N);
-        if (used[r]) continue;
-
-        vi point_idx;
-        point_idx.push_back(r);
-        used[r] = true;
-
-        // 5. K 個まで一本道で伸ばす
-        for (int step = 0; step < TARGET_K - 1; step++) {
-            int last_node = point_idx.back();
-            int next_node = -1;
-
-            for (auto cand : g[last_node]) {
-                if (used[cand]) continue;
-                // 直前に追加した頂点へ戻るのを防ぐ
-                if (point_idx.size() >= 2 && cand == point_idx[point_idx.size() - 2]) continue;
-                if (used[cand]) continue;
-                used[cand] = true;
-                next_node = cand;
-                break;
-            }
-
-            if (next_node == -1) break; // 途中で行き止まりになったらそこで終了
-            point_idx.push_back(next_node);
+    //1.入力受付
+    int N; cin >> N;
+    vector<vector<char>> grid(N, vector<char>(N));
+    rep(i, 0, N) {
+        string c; cin >> c;
+        rep(j, 0, N) {
+            grid[i][j] = c[j];
         }
+    }
 
-        // 最低でも2点以上集まらなかったらスキップ
-        if (point_idx.size() < 2) continue;
+    //2.各行ごとに見て行く
+    rep(i, 0, N) {
+        //3.配列を用意
+        vi oni(0); vi huku(0);
+        rep(j, 0, N) {
+            if (grid[i][j] == 'x') oni.push_back(j);
+            else if (grid[i][j] == 'o') huku.push_back(j);
+        }
+        //4.移動先を求める
+        auto [nextDir, moveNum] = iCheker(oni, huku);
 
-        int sz = point_idx.size();
-
-        // 6. 選ばれた頂点の中で、A[v] が最小となる「根」の位置を探す
-        int min_root_pos = 0;
-        for (int i = 1; i < sz; i++) {
-            if (A[point_idx[i]] < A[point_idx[min_root_pos]]) {
-                min_root_pos = i;
+        //5.出力
+        if (nextDir != 'X') {
+            rep(j, 0, moveNum) {
+                cout << nextDir << " " << i << endl;
             }
         }
 
-        // 7. 根から左右に向かって親を指定する (根に向かって辺を張る)
-        // 根より左側 (0 〜 min_root_pos - 1) は右の頂点を親にする
-        for (int i = 0; i < min_root_pos; i++) {
-            p[point_idx[i]] = point_idx[i + 1];
+        //6.盤面を更新
+        string nextS = iUpdate(oni, huku, nextDir, moveNum);
+        rep(j, 0, N) {
+            grid[i][j] = nextS[j];
         }
-        // 根より右側 (min_root_pos + 1 〜 sz - 1) は左の頂点を親にする
-        for (int i = min_root_pos + 1; i < sz; i++) {
-            p[point_idx[i]] = point_idx[i - 1];
-        }
-        // min_root_pos の頂点は根なので p は -1 のまま（変更なし）
     }
 
-    // 出力
-    for (int i = 0; i < N; i++) {
-        cout << p[i] << (i == N - 1 ? "" : " ");
-    }
-    cout << "\n";
+    //7.各列ごとに見て行く
+    rep(i, 0, N) {
+        //配列を用意
+        vi oni(0); vi huku(0);
+        rep(j, 0, N) {
+            if (grid[j][i] == 'x') oni.push_back(j);
+            else if (grid[j][i] == 'o') huku.push_back(j);
+        }
+        //4.移動先を求める
+        auto [nextDir, moveNum] = jCheker(oni, huku);
 
-    return 0;
+        //5.出力
+        if (nextDir != 'X') {
+            rep(j, 0, moveNum) {
+                cout << nextDir << " " << i << endl;
+            }
+        }
+
+        //6.盤面を更新
+        string nextS = jUpdate(oni, huku, nextDir, moveNum);
+        rep(j, 0, N) {
+            grid[j][i] = nextS[j];
+        }
+    }
+
+    //2.各行ごとに見て行く
+    rep(i, 0, N) {
+        //3.配列を用意
+        vi oni(0); vi huku(0);
+        rep(j, 0, N) {
+            if (grid[i][j] == 'x') oni.push_back(j);
+            else if (grid[i][j] == 'o') huku.push_back(j);
+        }
+        //4.移動先を求める
+        auto [nextDir, moveNum] = iCheker(oni, huku);
+
+        //5.出力
+        if (nextDir != 'X') {
+            rep(j, 0, moveNum) {
+                cout << nextDir << " " << i << endl;
+            }
+        }
+
+        //6.盤面を更新
+        string nextS = iUpdate(oni, huku, nextDir, moveNum);
+        rep(j, 0, N) {
+            grid[i][j] = nextS[j];
+        }
+    }
+
+    //7.各列ごとに見て行く
+    rep(i, 0, N) {
+        //配列を用意
+        vi oni(0); vi huku(0);
+        rep(j, 0, N) {
+            if (grid[j][i] == 'x') oni.push_back(j);
+            else if (grid[j][i] == 'o') huku.push_back(j);
+        }
+        //4.移動先を求める
+        auto [nextDir, moveNum] = jCheker(oni, huku);
+
+        //5.出力
+        if (nextDir != 'X') {
+            rep(j, 0, moveNum) {
+                cout << nextDir << " " << i << endl;
+            }
+        }
+
+        //6.盤面を更新
+        string nextS = jUpdate(oni, huku, nextDir, moveNum);
+        rep(j, 0, N) {
+            grid[j][i] = nextS[j];
+        }
+    }
+
+
+
+
+
 }
