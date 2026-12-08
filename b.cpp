@@ -1,8 +1,10 @@
-//This code uses templates generated with AI before the contest.
-//Repository URL : https://github.com/Ida-ji/kyopro/tree/main/templates
-//#pragma GCC optimize("O3,unroll-loops")
+// This code uses templates generated with AI before the contest.
+// Repository URL : https://github.com/Ida-ji/kyopro/tree/main/templates
+#pragma GCC optimize("O3,unroll-loops")
 #include <bits/stdc++.h>
+#include <atcoder/all>
 using namespace std;
+using namespace atcoder;
 using ll = long long;
 using vi = vector<int>;
 using vb = vector<bool>;
@@ -14,49 +16,70 @@ using pii = pair<int, int>;
 
 #define rep(i, s, t) for (int i = s; i < t; i++)
 
+struct Node {
+    ll zero, one, tentou;
+};
+
+//加算作用
+Node op(Node x, Node y) {
+    Node ret = {x.zero + y.zero, 
+                x.one + y.one,
+                x.tentou + y.tentou + x.one * y.zero};
+    return ret;
+}
+
+Node e() {
+    return {0, 0, 0};
+}
+
+//反転作用
+Node mapping(bool f, Node x) {
+    if (f) {
+        Node ret = {x.one, 
+                    x.zero, 
+                    x.one * x.zero - x.tentou};
+        return ret;
+    }
+    else return x;
+
+}
+
+//反転作用の合成
+bool composition(bool f, bool g) {
+    if (g) f = !f;
+    return f;
+}
+
+//関数の単位元
+bool id() {
+    return false;
+}
+
+
+
 int main() {
-    //1.入力受付
-    ll N; cin >> N;
-    vector<ll> T(N);
-    vector<vector<ll>> g(N, vector<ll>(0));
-    queue<ll> q; 
-    
+    int N, Q; cin >> N >> Q;
+    vector<Node> A(N);
     rep(i, 0, N) {
-        cin >> T[i];
-        ll k; cin >> k;
-        rep(j, 0, k) {
-            int a; cin >> a; a--;
-            g[i].push_back(a);
-        }
-        
+        int x; cin >> x;
+        if (x == 0) A[i] = {1, 0, 0};
+        else A[i] = {0, 1, 0};
     }
 
-    //2.BFS
-    vi group(0); 
-    vb seen(N, false);
-
-    q.push(N-1); seen[N-1] = true;
-    while (!q.empty()) {
-        int u = q.front();
-        q.pop();
-
-        for (int v : g[u]) {
-            if (seen[v]) continue;
-            group.push_back(v);
-            seen[v] = true;
-            q.push(v);
+    lazy_segtree<Node, op, e, bool, mapping, 
+        composition, id> seg(A);
+    rep(i, 0, Q) {
+        int t; cin >> t;
+        if (t == 1) {
+            int l, r; cin >> l >> r;
+            l--;
+            seg.apply(l, r, true);
+        }
+        else if (t == 2) {
+            int l, r; cin >> l >> r;
+            l--;
+            Node res = seg.prod(l, r);
+            cout << res.tentou << endl;
         }
     }
-
-    //3.総和
-    ll ans = 0;
-    for (int x : group) {
-        ans += T[x];
-    }
-
-    cout << ans + T[N-1] << endl;
-
-
-    
-    
 }
