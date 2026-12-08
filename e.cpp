@@ -1,3 +1,6 @@
+// This code uses templates generated with AI before the contest.
+// Repository URL : https://github.com/Ida-ji/kyopro/tree/main/templates
+#pragma GCC optimize("O3,unroll-loops")
 #include <bits/stdc++.h>
 using namespace std;
 using ll = long long;
