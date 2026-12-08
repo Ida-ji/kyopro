@@ -63,7 +63,7 @@ int main() {
         } else {
             //悪くなっても確率的に許容
             double rand_real = rng.rand_double(); 
-            double prob = exp((double)score_diff / temp);
+            double prob = exp((double)score_diff / temp); //ここのscore_diffは負の実数
             
             if (rand_real < prob) {
                 accept = true;

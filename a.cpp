@@ -32,251 +32,105 @@ struct FastRNG {
     }
 } rng;
 
-struct State {
-    int i0, j0, i1, j1;
-    int dist;
-};
+random_device rd;
+mt19937 gen(rd());
 
-int dy[] = {-1, 1, 0, 0};
-int dx[] = {0, 0, -1, 1};
-
-// 1ターン出力するヘルパー（Tターンを超えないように制御）
-void output_action(int type, int y, int x, int &turn_used, int T) {
-    if (turn_used >= T) return;
-    if (type == -1) {
-        cout << -1 << "\n";
-    } else {
-        cout << type << " " << y << " " << x << "\n";
-    }
-    turn_used++;
-}
-
-// blocked[y][x] == true のマスを避けつつ、BFSで(sy, sx)から(ty, tx)への最短経路文字列を取得
-// 到達不可能な場合は空文字 "" を返す
-string getpath_bfs(int sy, int sx, int ty, int tx, int N, const vvb &blocked) {
-    if (sy == ty && sx == tx) return "";
-    if (blocked[sy][sx] || blocked[ty][tx]) return "";
-
-    vector<vector<pii>> parent(N, vpii(N, {-1, -1}));
-    vvb seen = blocked;
-    queue<pii> q;
-
-    q.push({sy, sx});
-    seen[sy][sx] = true;
-
-    bool found = false;
-    while (!q.empty()) {
-        auto [cy, cx] = q.front();
-        q.pop();
-
-        if (cy == ty && cx == tx) {
-            found = true;
-            break;
-        }
-
-        rep(dir, 0, 4) {
-            int ny = cy + dy[dir];
-            int nx = cx + dx[dir];
-
-            if (ny < 0 || N <= ny || nx < 0 || N <= nx || seen[ny][nx]) continue;
-
-            parent[ny][nx] = {cy, cx};
-            seen[ny][nx] = true;
-            q.push({ny, nx});
-        }
+// nxt[i][1] = a[i] (奇数回目), nxt[i][0] = b[i] (偶数回目)
+int simulate(const int nxt[100][2], const vi& T, int N, int L) {
+    int cnt[100] = {};
+    int cur_id = 0;
+    cnt[0] = 1; //最初の週は社員0が担当
+    rep(i, 1, L) {
+        cur_id = nxt[cur_id][cnt[cur_id] & 1];
+        cnt[cur_id]++; //今週担当
     }
 
-    if (!found) return "";
-
-    string ret = "";
-    int cy = ty, cx = tx;
-    while (cy != sy || cx != sx) {
-        auto [py, px] = parent[cy][cx];
-        if (cy - py == -1 && cx == px) ret += 'U';
-        else if (cy - py == 1 && cx == px) ret += 'D';
-        else if (cy == py && cx - px == -1) ret += 'L';
-        else if (cy == py && cx - px == 1) ret += 'R';
-
-        cy = py;
-        cx = px;
+    //計算
+    int error = 0;
+    rep(i, 0, N) {
+        error += abs(T[i] - cnt[i]);
     }
-
-    reverse(ret.begin(), ret.end());
-    return ret;
-}
-
-// (sy, sx) から (ty, tx) へ path に従って線路を敷く
-// 返り値: 敷いた線路の座標リスト
-vpii build_rail_path(int sy, int sx, int ty, int tx, const string &path, int &turn_used, int T, vvb &blocked) {
-    vpii placed;
-    int cy = sy, cx = sx;
-
-    for (int idx = 0; idx < (int)path.size(); idx++) {
-        if (turn_used >= T) break;
-        char d = path[idx];
-        int ny = cy, nx = cx;
-        if (d == 'U') ny--;
-        else if (d == 'D') ny++;
-        else if (d == 'L') nx--;
-        else if (d == 'R') nx++;
-
-        // 終点(ty, tx)は駅なので線路を置かない
-        if (ny == ty && nx == tx) break;
-
-        // 直線なら 1(横) / 2(縦)。角（3..6）を使う場合は問題文の番号に合わせて調整
-        int rail_type = (d == 'L' || d == 'R') ? 1 : 2;
-        if (idx + 1 < (int)path.size()) {
-            char next_d = path[idx + 1];
-            if (d != next_d) {
-                if ((d == 'U' && next_d == 'L') || (d == 'R' && next_d == 'D')) rail_type = 3;
-                else if ((d == 'D' && next_d == 'L') || (d == 'R' && next_d == 'U')) rail_type = 4;
-                else if ((d == 'D' && next_d == 'R') || (d == 'L' && next_d == 'U')) rail_type = 5;
-                else if ((d == 'U' && next_d == 'R') || (d == 'L' && next_d == 'D')) rail_type = 6;
-            }
-        }
-
-        output_action(rail_type, ny, nx, turn_used, T);
-        placed.push_back({ny, nx});
-        blocked[ny][nx] = true;
-        cy = ny;
-        cx = nx;
-    }
-
-    return placed;
+    return error;
 }
 
 int main() {
-    ios::sync_with_stdio(false);
-    cin.tie(nullptr);
+    int N, L; cin >> N >> L;
+    vi T(N); rep(i, 0, N) cin >> T[i];
 
-    // 1. 入力受付
-    int N, M, K, T;
-    if (!(cin >> N >> M >> K >> T)) return 0;
-
-    vpii I(M), J(M);
-    rep(i, 0, M) {
-        int i0, j0, i1, j1;
-        cin >> i0 >> j0 >> i1 >> j1;
-        I[i] = {i0, j0};
-        J[i] = {i1, j1};
+    //0.初期解を生成 (T[j]に比例する確率で選択)
+    int nxt[100][2];
+    auto pick_weighted = [&]() {
+        int r = rng.rand_int(L);
+        int acc = 0;
+        rep(j, 0, N) {
+            acc += T[j];
+            if (r < acc) return j;
+        }
+        return N - 1;
+    };
+    rep(i, 0, N) {
+        nxt[i][1] = pick_weighted(); // a[i]
+        nxt[i][0] = pick_weighted(); // b[i]
     }
 
-    // 2. 距離を調べる
-    vpii dist_id(M);
-    rep(i, 0, M) {
-        int dist = abs(I[i].first - J[i].first) + abs(I[i].second - J[i].second);
-        dist_id[i] = {dist, i};
-    }
+    //1.シミュレーション
+    int best_score = simulate(nxt, T, N, L);
 
-    // 3. 距離でソート
-    sort(dist_id.begin(), dist_id.end());
+    //2.焼きなまし
+    //時間管理の準備
+    auto start = chrono::steady_clock::now();
+    const double TIME_LIMIT = 1900.0; // 制限時間 (ms)
+    
+    //温度パラメータの設定
+    const double START_TEMP = 500.0;
+    const double END_TEMP = 1.0;
+    double temp = START_TEMP;
+    
+    int cur_score = 0;
+    
+    while (true) {
+        auto now = chrono::steady_clock::now();
+        double elapsed = chrono::duration_cast<chrono::milliseconds>(now - start).count();
+        if (elapsed >= TIME_LIMIT) break;
+            
+        // 温度の更新（線形冷却）
+        double progress = elapsed / TIME_LIMIT;
+        temp = START_TEMP + (END_TEMP - START_TEMP) * progress;
 
-    // 4. 距離の小さい順に state へ格納
-    vector<State> states(M);
-    rep(i, 0, M) {
-        int id = dist_id[i].second;
-        states[i].i0 = I[id].first;
-        states[i].j0 = I[id].second;
-        states[i].i1 = J[id].first;
-        states[i].j1 = J[id].second;
-        states[i].dist = dist_id[i].first;
-    }
+        //3.a(1)かb(0)か選ぶ
+        int type = rng.rand_int(2);
 
-    // 5. 初期資金 K から、駅2つ(5000 * 2 = 10000)を引いた残りで敷ける最大線路長（1マス100想定）
-    int max_able_dist = (K - 10000) / 100;
+        //4.1点変更
+        int i1 = rng.rand_int(N);
+        int i2 = rng.rand_int(N);
+        int old_val = nxt[i1][type];
+        nxt[i1][type] = i2;
 
-    // 6. max_able_dist 以下で最大のインデックスを取得
-    int first_c = -1;
-    rep(i, 0, M) {
-        if (states[i].dist <= max_able_dist) {
-            first_c = i;
+        //5.シミュレーション
+        cur_score = simulate(nxt, T, N, L);
+
+        //遷移を受け入れるかどうかの判定
+        bool accept = false;
+        if (best_score > cur_score) {
+            accept = true;
         } else {
-            break;
+            //悪くなっても確率的に許容
+            double rand_real = rng.rand_double(); 
+            double prob = exp((double)(best_score - cur_score) / temp);
+            if (rand_real < prob) {
+                accept = true;
+            }
+        }
+
+        //状態の確定or差し戻し
+        if (accept) {
+            best_score = cur_score;
+        } else {
+            nxt[i1][type] = old_val;
         }
     }
 
-    int count = 0;
-    vvb blocked(N, vb(N, false));
-    ll currentK = K;
-    int income1 = 0;
-
-    if (first_c != -1) {
-        int fi0 = states[first_c].i0;
-        int fj0 = states[first_c].j0;
-        int fi1 = states[first_c].i1;
-        int fj1 = states[first_c].j1;
-
-        string path1 = getpath_bfs(fi0, fj0, fi1, fj1, N, blocked);
-        // 実際に敷く線路マス数は path1.size() - 1（始点と終点は駅）
-        int rail_cnt1 = max(0, (int)path1.size() - 1);
-        ll cost1 = 10000LL + 100LL * rail_cnt1;
-
-        if (currentK >= cost1 && count + 2 + rail_cnt1 <= T) {
-            // 7. 2つの駅を建設
-            output_action(0, fi0, fj0, count, T);
-            output_action(0, fi1, fj1, count, T);
-            blocked[fi0][fj0] = true;
-            blocked[fi1][fj1] = true;
-            currentK -= 10000LL;
-
-            // 8. 2駅の間をBFS経路で線路接続
-            vpii placed1 = build_rail_path(fi0, fj0, fi1, fj1, path1, count, T, blocked);
-            currentK -= 100LL * (ll)placed1.size();
-
-            // 1本目開通後の1ターンあたり収入
-            income1 = states[first_c].dist;
-        }
+    rep(i, 0, N) {
+        cout << nxt[i][1] << " " << nxt[i][0] << endl;
     }
-
-    // 9. 資金が15000以上になるまで待つ（収入がある前提）
-    if (currentK < 15000 && income1 > 0) {
-        ll need_money = 15000LL - currentK;
-        int need_turns = (int)((need_money + income1 - 1) / income1);
-        int wait_turns = min(need_turns, T - count);
-        rep(i, 0, wait_turns) {
-            output_action(-1, 0, 0, count, T);
-            currentK += income1;
-        }
-    }
-
-    // 10. 次のペアを探して、被らない経路で作れるなら2本目を建設
-    for (int i = M - 1; i >= 0; i--) {
-        if (count >= T) break;
-        if (states[i].dist >= 50) continue;
-
-        int ni0 = states[i].i0;
-        int nj0 = states[i].j0;
-        int ni1 = states[i].i1;
-        int nj1 = states[i].j1;
-
-        // 1本目の駅・線路マスを避けてBFS
-        string path2 = getpath_bfs(ni0, nj0, ni1, nj1, N, blocked);
-        if (path2.empty()) continue;
-
-        int rail_cnt2 = max(0, (int)path2.size() - 1);
-        ll cost2 = 10000LL + 100LL * rail_cnt2;
-        int need_actions2 = 2 + rail_cnt2;
-
-        // 今の資金と残りターン数で建設できるか確認
-        if (currentK < cost2 || count + need_actions2 > T) continue;
-
-        // 11. 駅を敷く
-        output_action(0, ni0, nj0, count, T);
-        output_action(0, ni1, nj1, count, T);
-        blocked[ni0][nj0] = true;
-        blocked[ni1][nj1] = true;
-        currentK -= 10000LL;
-
-        // 12. 線路を敷く
-        vpii placed2 = build_rail_path(ni0, nj0, ni1, nj1, path2, count, T, blocked);
-        currentK -= 100LL * (ll)placed2.size();
-        break; // まずは1本追加して様子を見る
-    }
-
-    // 13. 残りターンは -1 を出力して T ターン分揃える
-    while (count < T) {
-        output_action(-1, 0, 0, count, T);
-    }
-
-    return 0;
 }

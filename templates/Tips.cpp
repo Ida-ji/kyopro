@@ -27,6 +27,9 @@ struct FastRNG {
     }
 } rng;
 
+random_device rd;
+mt19937 gen(rd());
+
 int N;
 int main() {
     std::vector<int> vec = {10, 20, 30, 40};
@@ -88,4 +91,6 @@ int main() {
     ll N = 1LL << 10; //2**10
 
     //配列の末尾の値はv.back();で取得可能
+
+    //√(x^2+y^2)はhypot(x2 - x1, y2 - y1)で求められる
 }

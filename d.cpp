@@ -4,119 +4,161 @@ using ll = long long;
 using vi = vector<int>;
 using vvi = vector<vector<int>>;
 using vb = vector<bool>;
-
+using vvb = vector<vector<bool>>;
+using pii = pair<int, int>;
+using vpii = vector<pair<int, int>>;
 
 #define rep(i, s, t) for (int i = s; i < t; i++)
 
-//負の数に対応した安全なモジュロ演算
-long long safeMod(long long a, long long m) {
-    long long res = a % m;
-    if (res < 0) res += m;
-    return res;
+struct FastRNG {
+    uint64_t state = 88172645463325252ULL;
+
+    inline uint64_t rand() {
+        state += 0xa0761d6478bd642fULL;
+        unsigned __int128 mum = (unsigned __int128)state * (state ^ 0xe7037ed1a0b428dbULL);
+        return (uint64_t)mum ^ (uint64_t)(mum >> 64);
+    }
+
+    inline int rand_int(int mod) {
+        if (mod <= 1) return 0;
+        return (int)(((unsigned __int128)rand() * (uint64_t)mod) >> 64);
+    }
+} rng;
+
+struct rect {
+    int lx, rx, ly, ry;
+};
+
+// 長方形の中心座標から2都市間の推測距離を計算する
+double est_dist(int u, int v, const vector<rect>& range) {
+    double ux = (range[u].lx + range[u].rx) / 2.0;
+    double uy = (range[u].ly + range[u].ry) / 2.0;
+    double vx = (range[v].lx + range[v].rx) / 2.0;
+    double vy = (range[v].ly + range[v].ry) / 2.0;
+    return hypot(ux - vx, uy - vy);
+}
+
+// 占いクエリを実行し、見つかった道路を記録する
+void fortune(const vi& cities, vvb& is_fortune_road) {
+    int l = cities.size();
+    cout << "? " << l;
+    for (int c : cities) cout << " " << c;
+    cout << endl; // endl で改行＋flush
+
+    // 返ってくる道路は l - 1 本
+    rep(i, 0, l - 1) {
+        int a, b;
+        cin >> a >> b;
+        is_fortune_road[a][b] = true;
+        is_fortune_road[b][a] = true;
+    }
 }
 
 int main() {
-    int N; cin >> N;
-    string S; cin >> S;
-    ll A; cin >> A;
+    int N, M, Q, L, W;
+    cin >> N >> M >> Q >> L >> W;
+    vi G(M);
+    rep(i, 0, M) cin >> G[i];
+    vector<rect> range(N);
+    rep(i, 0, N) {
+        cin >> range[i].lx >> range[i].rx >> range[i].ly >> range[i].ry;
+    }
 
-    ll initialValue = 0;
-    for (int i = 0; i < N; ++i) {
-        if (S[i] == '1') {
-            initialValue += (1LL << (N-1-i));
+    // 占いで「実際に最小全域木に使われた」ペアを記録する表
+    vvb is_fortune_road(N, vb(N, false));
+
+    // 1. 占いフェーズ
+    rep(q, 0, Q) {
+        // 基準となる都市を1つランダムに選ぶ
+        int base = rng.rand_int(N);
+
+        // base からの推測距離が近い順に都市を並べる
+        vector<pair<double, int>> cand;
+        rep(i, 0, N) {
+            cand.push_back({est_dist(base, i, range), i});
         }
+        sort(cand.begin(), cand.end());
+
+        // 近い順に最大 L 個選んで占う
+        int l = min(N, L);
+        vi query_cities;
+        rep(i, 0, l) {
+            query_cities.push_back(cand[i].second);
+        }
+        fortune(query_cities, is_fortune_road);
     }
 
-    //既に良い文字列なら0を出力して終了
-    if (initialValue > 0 && initialValue % A == 0) {
-        cout << 0 << endl;
-        return 0;
-    }
+    // 2. グラフ構築フェーズ
+    // グループサイズ G[k] が大きい順に処理するための順番リストを作る
+    vi order(M);
+    iota(order.begin(), order.end(), 0);
+    sort(order.begin(), order.end(), [&](int a, int b) {
+        return G[a] > G[b];
+    });
 
-    //N文字全て1(Sを操作して得られる最大の数)がA未満なら-1
-    ll Max = 0;
-    rep(i, 0, N) {
-        Max += (1LL << (N-1-i));
-    }
-    if (Max < A) {
-        cout << -1 << endl;
-        return 0;
-    }
+    vb used(N, false); // すでにどこかのグループに割り当てられた都市か
+    vvi ans_cities(M); // 各グループの都市リスト
+    vector<vpii> ans_roads(M); // 各グループの道路リスト
 
-    //前半と後半に分ける
-    int n1 = N/2;
-    int n2 = N-n1;
+    for (int k : order) {
+        int target_size = G[k];
 
-    //すべて '0'(X = 0)になる場合を特定する
-    int bad_i = 0;
-    int bad_j = 0;
-    rep(i, 0, N) {
-        if (S[i] == '1') {
-            if (i < n1) {
-                bad_i |= (1 << i);
-            } else {
-                bad_j |= (1 << (i - n1));
+        // まだ使われていない都市を1つ見つけてグループのスタートにする
+        int start = -1;
+        rep(i, 0, N) {
+            if (!used[i]) {
+                start = i;
+                break;
             }
         }
-    }
+        used[start] = true;
+        ans_cities[k].push_back(start);
 
-    //i文字目を変えた時の変化量を記録しておく
-    vector<ll> delta(N);
-    rep(i, 0, N) {
-        ll valChange = (1LL << (N-1-i)) % A;
-        if (S[i] == '1') {
-            delta[i] = (A - valChange) % A; //負方向の変化
-        } else {
-            delta[i] = valChange;           //正の変化
-        }
-    }
+        // グループの都市数が target_size になるまで1つずつ都市を追加する
+        rep(step, 0, target_size - 1) {
+            int best_u = -1, best_v = -1;
+            double best_cost = 1e18;
 
-    ll targetMod = safeMod(-initialValue, A);
-    map<ll, int> n1Result; //{変化量の余り, 操作回数}
-    int ans = 1e9; //最小手数
+            // 「グループ内の都市 u」と「未使用の都市 v」のペアを全探索
+            for (int u : ans_cities[k]) {
+                rep(v, 0, N) {
+                    if (used[v]) continue;
 
-    //前半
-    for (int i=0; i<(1<<n1); i++) {
-        ll n1CurrentMod = 0;
-        int count = 0;
-        rep(j, 0, n1) {
-            if ((i >> j) & 1) {
-                //iのjビット目が立っていたら、
-                //jビット目を変化させる
-                n1CurrentMod = (n1CurrentMod + delta[j]) % A;
-                count++;
+                    double cost = est_dist(u, v, range);
+                    // 占いで見つかった辺ならコストを大きく引いて最優先にする
+                    if (is_fortune_road[u][v]) {
+                        cost -= 1000000.0;
+                    }
+
+                    if (cost < best_cost) {
+                        best_cost = cost;
+                        best_u = u;
+                        best_v = v;
+                    }
+                }
             }
-        }
-        //同じ余りを作る組み合わせがあれば、操作回数が少ない方を採用する
-        if (n1Result.find(n1CurrentMod) == n1Result.end() || n1Result[n1CurrentMod] > count) {
-            n1Result[n1CurrentMod] = count;
-        }
-    }
 
-    //後半
-    for (int i=0; i<(1<<n2); i++) {
-        ll n2CurrentMod = 0;
-        int count = 0;
-        rep(j, 0, n2) {
-            if ((i >> j) & 1) {
-                n2CurrentMod = (n2CurrentMod + delta[j+n1]) % A;
-                count++;
-            }
-        }
-        //前半にあったら嬉しいなーっていう変化量
-        ll requiredResult = safeMod(targetMod - n2CurrentMod, A);
-
-        //前半の中にあるかな？
-        auto it = n1Result.find(requiredResult);
-        if (it != n1Result.end()) {
-            int totalCount = it->second + count;
-            if (totalCount == 0) continue;
-            ans = min(ans, totalCount);
+            // 一番良かった都市 best_v をグループに追加し、道路を敷く
+            used[best_v] = true;
+            ans_cities[k].push_back(best_v);
+            ans_roads[k].push_back({best_u, best_v});
         }
     }
 
-    //出力
-    cout << ans << "\n";
+    // 3. 回答出力フェーズ
+    cout << "!" << endl;
+    rep(k, 0, M) {
+        // 都市の出力
+        rep(i, 0, (int)ans_cities[k].size()) {
+            if (i > 0) cout << " ";
+            cout << ans_cities[k][i];
+        }
+        cout << "\n";
 
-    return 0;
+        // 道路の出力
+        for (auto [a, b] : ans_roads[k]) {
+            cout << a << " " << b << "\n";
+        }
+    }
+    cout.flush();
 }
