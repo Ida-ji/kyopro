@@ -11,7 +11,9 @@ using vvb = vector<vector<bool>>;
 using pii = pair<int, int>;
 using vpii = vector<pair<int, int>>;
 
-#define rep(i, s, t) for (int i = s; i < t; i++)
+#define rep(i, s, t) for (ll i = (s); i < (t); i++)
+#define rsort(A) sort((A).rbegin(), (A).rend()) // 大きい順（降順）
+#define asort(A) sort((A).begin(), (A).end())   // 小さい順（昇順）
 
 struct FastRNG {
     uint64_t state = 88172645463325252ULL;
@@ -80,7 +82,7 @@ int main() {
         rep(i, 0, N) {
             cand.push_back({est_dist(base, i, range), i});
         }
-        sort(cand.begin(), cand.end());
+        asort(cand);
 
         // 近い順に最大 L 個選んで占う
         int l = min(N, L);
@@ -95,9 +97,9 @@ int main() {
     // グループサイズ G[k] が大きい順に処理するための順番リストを作る
     vi order(M);
     iota(order.begin(), order.end(), 0);
-    sort(order.begin(), order.end(), [&](int a, int b) {
-        return G[a] > G[b];
-    });
+    //sort(order.begin(), order.end(), [&](int a, int b) {
+    //    return G[a] > G[b];
+    //});
 
     vb used(N, false); // すでにどこかのグループに割り当てられた都市か
     vvi ans_cities(M); // 各グループの都市リスト

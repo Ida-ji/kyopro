@@ -1,152 +1,108 @@
 // This code uses templates generated with AI before the contest.
 // Repository URL : https://github.com/Ida-ji/kyopro/tree/main/templates
-#pragma GCC optimize("O3,unroll-loops")
+//#pragma GCC optimize("O3,unroll-loops")
 #include <bits/stdc++.h>
+#include <atcoder/all>
 using namespace std;
+using namespace atcoder;
 using ll = long long;
-using vll = vector<ll>;
+using vi = vector<int>;
+using vl = vector<ll>;
+using vb = vector<bool>;
+using vvi = vector<vector<int>>;
+using vvb = vector<vector<bool>>;
+using vpii = vector<pair<int, int>>;
+using pii = pair<int, int>;
 
 
-#define rep(i, s, t) for (int i = s; i < t; i++)
+#define rep(i, s, t) for (ll i = (s); i < (t); i++)
+#define rsort(A) sort((A).rbegin(), (A).rend()) // 大きい順（降順）
+#define asort(A) sort((A).begin(), (A).end())   // 小さい順（昇順）
 
-//変化量 (mod A) 、操作回数、ビットマスク
-struct State {
-    ll modVal;
-    int count;
-    int mask;
+struct UnionFind {
+    vector<int> par; // par[i] は i の親の番号（根のときは -(グループサイズ)）
+    int cnt;         // 現在のグループ数（連結成分数）
 
-    //変化量 (mod A) の昇順、次に操作回数の昇順でソート
-    bool operator<(const State& other) const {
-        if (modVal != other.modVal) return modVal < other.modVal;
-        return count < other.count;
+    UnionFind(int n) : par(n, -1), cnt(n) {} // 最初は全員が独立したグループなので n 個
+
+    // リーダー（根）を探す
+    int find(int x) {
+        if (par[x] < 0) return x;
+        return par[x] = find(par[x]); // 経路圧縮
+    }
+
+    // x と y を合体させる（実際に合体できたら true を返す）
+    bool unite(int x, int y) {
+        x = find(x); y = find(y);
+        if (x == y) return false; // 既に同じグループ
+        // 小さい方の木を、大きい方の木にくっつける（par は負の値なので大きい方が要素数が多い）
+        if (par[x] > par[y]) swap(x, y);
+        par[x] += par[y];
+        par[y] = x;
+        cnt--; // 2つのグループが1つになったのでグループ数が1減る
+        return true;
+    }
+
+    // x と y が同じグループか判定
+    bool same(int x, int y) {
+        return find(x) == find(y);
+    }
+
+    // x が含まれるグループのサイズを返す
+    int size(int x) {
+        return -par[find(x)];
+    }
+
+    // 現在のグループ数（連結成分数）を返す
+    int groups() {
+        return cnt;
     }
 };
 
-//負の数に対応した安全なモジュロ演算
-long long safeMod(long long a, long long m) {
-    long long res = a % m;
-    if (res < 0) res += m;
-    return res;
-}
-
 int main() {
-    int N; cin >> N;
-    string S; cin >> S;
-    ll A; cin >> A;
+    int N, M;
+    cin >> N >> M;
 
-    ll initialValue = 0;
-    rep(i, 0, N) {
-        if (S[i] == '1') {
-            initialValue += (1LL << (N - 1 - i));
-        }
+    // 隣接行列（0-indexed で管理）
+    vector<vector<bool>> g1(N, vector<bool>(N, false));
+    vector<vector<bool>> g2(N, vector<bool>(N, false));
+
+    for (int i = 0; i < M; i++) {
+        int a, b;
+        cin >> a >> b;
+        a--; b--;
+        g1[a][b] = g1[b][a] = true;
     }
 
-    //既に良い文字列なら0を出力して終了
-    if (initialValue > 0 && initialValue % A == 0) {
-        cout << 0 << endl;
-        return 0;
+    for (int i = 0; i < M; i++) {
+        int c, d;
+        cin >> c >> d;
+        c--; d--;
+        g2[c][d] = g2[d][c] = true;
     }
 
-    //N文字全て1 (Sを操作して得られる最大の数) がA未満なら-1
-    ll Max = 0;
-    rep(i, 0, N) {
-        Max += (1LL << (N - 1 - i));
-    }
-    if (Max < A) {
-        cout << -1 << endl;
-        return 0;
-    }
+    // P を 0, 1, ..., N-1 の順列として全探索
+    vector<int> p(N);
+    iota(p.begin(), p.end(), 0);
 
-    //前半と後半に分ける
-    int n1 = N / 2;
-    int n2 = N - n1;
-
-    //すべて'0'(X = 0)になる場合を特定する
-    int badMask1 = 0;
-    int badMask2 = 0;
-    rep(i, 0, N) {
-        if (S[i] == '1') {
-            if (i < n1) {
-                badMask1 |= (1 << i);
-            } else {
-                badMask2 |= (1 << (i - n1));
+    bool ans = false;
+    do {
+        bool ok = true;
+        for (int i = 0; i < N; i++) {
+            for (int j = 0; j < N; j++) {
+                if (g1[i][j] != g2[p[i]][p[j]]) {
+                    ok = false;
+                    break;
+                }
             }
+            if (!ok) break;
         }
-    }
-
-    //i文字目を変えた時の変化量 (mod A) を記録しておく
-    vector<ll> delta(N);
-    rep(i, 0, N) {
-        ll valChange = (1LL << (N - 1 - i)) % A;
-        if (S[i] == '1') {
-            delta[i] = (A - valChange) % A; //負方向の変化
-        } else {
-            delta[i] = valChange;           //正方向の変化
+        if (ok) {
+            ans = true;
+            break;
         }
-    }
+    } while (next_permutation(p.begin(), p.end()));
 
-    ll targetMod = safeMod(-initialValue, A);
-    vector<State> n1States; //n1の探索結果を格納する配列
-    int ans = 1e9; //最小手数
-
-    //前半
-    rep(mask1, 0, (1 << n1)) {
-        ll n1CurrentMod = 0;
-        int count = 0;
-        rep(j, 0, n1) {
-            //mask1のjビット目が立っていたら、
-            //jビット目を操作する
-            if ((mask1 >> j) & 1) {
-                n1CurrentMod = (n1CurrentMod + delta[j]) % A;
-                count++;
-            }
-        }
-        n1States.push_back({n1CurrentMod, count, mask1});
-    }
-
-    //変化量 (mod A) でソート
-    sort(n1States.begin(), n1States.end());
-
-    //n1StatesのmodValのみを取り出した配列
-    vll n1StatesModval(0);
-    rep(i, 0, (1<<n1)) n1StatesModval.push_back(n1States[i].modVal);
-
-    //後半
-    rep(mask2, 0, (1 << n2)) {
-        ll n2CurrentMod = 0;
-        int count = 0;
-        rep(j, 0, n2) {
-            if ((mask2 >> j) & 1) {
-                n2CurrentMod = (n2CurrentMod + delta[j + n1]) % A;
-                count++;
-            }
-        }
-
-        ll requiredMod = safeMod(targetMod - n2CurrentMod, A);
-        
-        //変化量 (mod A) がrequiredModとなるn1Statesの範囲を二分探索で調べる
-        auto startIt = lower_bound(n1StatesModval.begin(), n1StatesModval.end(), requiredMod);
-        auto endIt = upper_bound(n1StatesModval.begin(), n1StatesModval.end(), requiredMod);
-        int startIdx = distance(n1StatesModval.begin(), startIt);
-        int endIdx = distance(n1StatesModval.begin(), endIt);
-
-        //範囲内を調べる
-        rep(i, startIdx, min(startIdx+2, endIdx)) {
-            int mask1 = n1States[i].mask;
-
-            //X = 0 になる組み合わせを取り除く
-            if (mask1 == badMask1 && mask2 == badMask2) {
-                continue;
-            }
-
-            int totalCount = n1States[i].count + count;
-            if (totalCount == 0) continue; // 変化させない場合はスキップ
-            ans = min(ans, totalCount);
-        }
-    }
-
-    //出力
-    cout << ans << "\n";
-
+    cout << (ans ? "Yes" : "No") << '\n';
     return 0;
 }

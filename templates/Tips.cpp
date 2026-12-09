@@ -93,4 +93,9 @@ int main() {
     //配列の末尾の値はv.back();で取得可能
 
     //√(x^2+y^2)はhypot(x2 - x1, y2 - y1)で求められる
+
+    //ソートされた配列を全探索
+    do {
+        //......
+    } while (next_permutation(vec.begin(), vec.end()));   
 }
